@@ -10,7 +10,7 @@
  *
  * 参数
  * - [concurrency] 并发数 默认 10
- * - [name_filter] 只测名字含这串的节点，默认 美国（只测美国节点）
+ * - [name_filter] 只测名字含这些词的节点，逗号分隔，默认 美国,玫瑰；留空测全部
  * - [timeout] 超时（毫秒）默认 8000
  * - [retries] 重试次数 默认 0
  * - [retry_delay] 重试延时（毫秒）默认 500
@@ -33,7 +33,11 @@ async function operator(proxies = [], targetPlatform, context) {
 
   const startedAt = Date.now()
   const concurrency = parseInt($arguments.concurrency || 10)
-  const nameFilter = String($arguments.name_filter || '美国')
+  const nameFilters = String($arguments.name_filter ?? '美国,玫瑰')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const nameFilter = (name) => !nameFilters.length || nameFilters.some((f) => name.includes(f))
   const timeout = parseInt($arguments.timeout || 8000)
   const retries = parseInt($arguments.retries ?? 0)
   const retryDelay = parseInt($arguments.retry_delay || 500)
@@ -164,7 +168,7 @@ async function operator(proxies = [], targetPlatform, context) {
     return list
 
     async function checkApp(proxy) {
-      if (nameFilter && !proxy.name.includes(nameFilter)) return // 不在检测范围
+      if (!nameFilter(proxy.name)) return // 不在检测范围
       if (proxy.name.endsWith(suffix)) return
       const cached = cacheGet(proxy)
       if (typeof cached === 'boolean') {
@@ -339,7 +343,7 @@ async function operator(proxies = [], targetPlatform, context) {
     async function checkNode(proxy) {
       const original = list[proxy._proxies_index]
       if (!original) return
-      if (nameFilter && !original.name.includes(nameFilter)) return // 不在检测范围
+      if (!nameFilter(original.name)) return // 不在检测范围
       if (original.name.endsWith(suffix)) return
 
       const cached = cacheGet(original)
