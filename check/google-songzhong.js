@@ -1,8 +1,9 @@
 /**
- * Google 送中检测（Sub-Store）
+ * Google 送中检测（Sub-Store）· 只测美国节点
  *
- * 批量检测订阅里的全部节点，只查 Google。送中的节点，名字最后加“送中”。
- * 用每个节点请求 https://www.youtube.com/premium，返回页含 www.google.cn 或 GL=CN/HK 即送中。
+ * 批量检测订阅里的全部美国节点，只查 Gemini。送中的节点，名字最后加“送中”。
+ * 直接请求 https://gemini.google.com/，页里取国家码（subs-check 同款）：
+ * 国家码是 CHN / HKG / MAC 等即送中，USA 即干净。
  * App 版（Surge / Loon / Egern）和 Node.js 版共用，自动识别。
  *
  * 参数
@@ -11,7 +12,6 @@
  * - [retries] 重试次数 默认 0
  * - [retry_delay] 重试延时（毫秒）默认 500
  * - [suffix] 追加的后缀 默认 送中
- * - [check_google] YouTube 拿不到地区时是否补查 google.com 默认 false
  * - [cache] 是否用缓存 默认 true
  * - [cache_ttl_hours] 缓存有效期（小时）默认 6
  * - [max_time] 总耗时上限（毫秒）默认 15000，超了剩下的节点留着下次测
@@ -34,23 +34,20 @@ async function operator(proxies = [], targetPlatform, context) {
   const retries = parseInt($arguments.retries ?? 0)
   const retryDelay = parseInt($arguments.retry_delay || 500)
   const suffix = $arguments.suffix || '送中'
-  const checkGoogle = String($arguments.check_google ?? 'false') !== 'false'
   const maxTime = parseInt($arguments.max_time || 15000)
   const cacheTtlMs = parseInt($arguments.cache_ttl_hours || 6) * 3600 * 1000
   const cache = typeof scriptResourceCache !== 'undefined' ? scriptResourceCache : null
   const cacheEnabled = cache && String($arguments.cache ?? 'true') !== 'false'
   const includeUnsupportedProxy = $arguments.include_unsupported_proxy
   const outOfTime = () => Date.now() - startedAt > maxTime
+  const GEMINI_RE = /,2,1,200,"([A-Z]{3})"/
+  const GEMINI_BLOCKED = new Set(['CHN', 'HKG', 'MAC', 'RUS', 'BLR', 'CUB', 'IRN', 'PRK', 'SYR'])
 
-  const YT_URL = 'https://www.youtube.com/premium'
-  const GOOGLE_URL = 'https://www.google.com/'
-  // check.sh 同款 UA + Cookie，少走同意页，更容易拿到真实地区
+  const GEMINI_URL = 'https://gemini.google.com/'
   const HEADERS = {
     'User-Agent':
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
     'accept-language': 'en-US,en;q=0.9',
-    cookie:
-      'YSC=FSCWhKo2Zgw; VISITOR_PRIVACY_METADATA=CgJERRIEEgAgYQ%3D%3D; PREF=f7=4000; __Secure-YEC=CgtRWTBGTFExeV9Iayjele2yBjIKCgJERRIEEgAgYQ%3D%3D; SOCS=CAISOAgDEitib3FfaWRlbnRpdHlmcm9udGVuZHVpc2VydmVyXzIwMjQwNTI2LjAxX3AwGgV6aC1DTiACGgYIgMnpsgY; VISITOR_INFO1_LIVE=Di84mAIbgKY; __Secure-BUCKET=CGQ',
   }
 
   // —— 自动识别版本，分流 ——
@@ -64,17 +61,12 @@ async function operator(proxies = [], targetPlatform, context) {
   }
   throw new Error('无法识别运行环境：请在 Sub-Store App 版（Surge/Loon/Egern）或 Node.js 版里使用')
 
-  // 判断一页 HTML 是不是 Google 眼里的 CN / HK（两版共用）
-  function isSongZhong(body, headers) {
-    const text = String(body || '')
-    if (!text) return false
-    if (text.includes('www.google.cn')) return true
-    if (text.includes('google.com.hk')) return true
-    const gl = text.match(/"INNERTUBE_CONTEXT_GL"\s*:\s*"([^"]+)"/)
-    if (gl && (gl[1] === 'CN' || gl[1] === 'HK')) return true
-    const loc = String((headers && (headers.location || headers.Location)) || '')
-    if (loc.includes('google.com.hk') || loc.includes('google.cn')) return true
-    return false
+  // Gemini 页里取国家码（subs-check 同款正则），两版共用
+  // 没取到码返回 null：不下结论，名字不动
+  function parseGemini(body) {
+    const m = String(body || '').match(GEMINI_RE)
+    if (!m) return null
+    return { code: m[1], songzhong: GEMINI_BLOCKED.has(m[1]) }
   }
 
   function getCacheId(proxy) {
@@ -190,60 +182,34 @@ async function operator(proxies = [], targetPlatform, context) {
         return
       }
 
-      // 1) 主查：YouTube Premium
       try {
         const res = await http({
           method: 'get',
           headers: HEADERS,
-          url: YT_URL,
+          url: GEMINI_URL,
           'policy-descriptor': node,
           node,
         })
         const body = String(res.body || '')
         const status = parseInt(res.status || res.statusCode || 200)
         if (status === 200 && body.length > 1000) {
-          if (isSongZhong(body, res.headers)) {
-            cacheSet(proxy, true)
-            proxy.name = proxy.name + suffix
-            $.info(`[${proxy.name}] 送中（YouTube Premium 含 www.google.cn / GL=CN-HK）`)
-            return
+          const r = parseGemini(body)
+          if (r) {
+            cacheSet(proxy, r.songzhong)
+            if (r.songzhong) {
+              proxy.name = proxy.name + suffix
+              $.info(`[${proxy.name}] 送中（Gemini 国家码 ${r.code}）`)
+            } else {
+              $.info(`[${proxy.name}] 正常（Gemini 国家码 ${r.code}）`)
+            }
+          } else {
+            $.info(`[${proxy.name}] Gemini 未拿到国家码，保持原名`)
           }
-          if (body.includes('INNERTUBE_CONTEXT_GL')) {
-            cacheSet(proxy, false)
-            $.info(`[${proxy.name}] 正常`)
-            return
-          }
-          $.info(`[${proxy.name}] YouTube 未拿到地区，补查 google.com`)
         } else {
-          $.info(`[${proxy.name}] YouTube 请求异常 status=${status}，补查 google.com`)
+          $.info(`[${proxy.name}] Gemini 请求异常 status=${status}，保持原名`)
         }
       } catch (e) {
-        $.error(`[${proxy.name}] YouTube 请求失败: ${e.message || e}，补查 google.com`)
-      }
-
-      // 2) 补查：google.com（默认不开，只有上一步不明确且用户开了才跑）
-      if (!checkGoogle || outOfTime()) return
-      try {
-        const res = await http({
-          method: 'get',
-          headers: {
-            'User-Agent': HEADERS['User-Agent'],
-            'accept-language': 'en-US,en;q=0.9',
-          },
-          url: GOOGLE_URL,
-          'policy-descriptor': node,
-          node,
-        })
-        const hit = isSongZhong(String(res.body || ''), res.headers)
-        cacheSet(proxy, hit)
-        if (hit) {
-          proxy.name = proxy.name + suffix
-          $.info(`[${proxy.name}] 送中（google.com 判 CN/HK）`)
-        } else {
-          $.info(`[${proxy.name}] 正常（google.com 未判 CN/HK）`)
-        }
-      } catch (e) {
-        $.error(`[${proxy.name}] google.com 也失败: ${e.message || e}，保持原名`)
+        $.error(`[${proxy.name}] Gemini 请求失败: ${e.message || e}，保持原名`)
       }
     }
   }
@@ -375,40 +341,28 @@ async function operator(proxies = [], targetPlatform, context) {
       const proxyUrl = `http://${httpMetaHost}:${httpMetaPorts[index]}`
 
       let songzhong = null
+      let code = ''
       try {
-        const res = await http({ proxy: proxyUrl, method: 'get', headers: HEADERS, url: YT_URL })
+        const res = await http({ proxy: proxyUrl, method: 'get', headers: HEADERS, url: GEMINI_URL })
         const body = String(res.body || '')
         const status = parseInt(res.status || res.statusCode || 200)
         if (status === 200 && body.length > 1000) {
-          if (isSongZhong(body, res.headers)) songzhong = true
-          else if (body.includes('INNERTUBE_CONTEXT_GL')) songzhong = false
-          else $.info(`[${original.name}] YouTube 未拿到地区，补查 google.com`)
+          const r = parseGemini(body)
+          if (r) {
+            songzhong = r.songzhong
+            code = r.code
+          } else {
+            $.info(`[${original.name}] Gemini 未拿到国家码，保持原名`)
+          }
         } else {
-          $.info(`[${original.name}] YouTube 请求异常 status=${status}，补查 google.com`)
+          $.info(`[${original.name}] Gemini 请求异常 status=${status}，保持原名`)
         }
       } catch (e) {
-        $.error(`[${original.name}] YouTube 请求失败: ${e.message || e}，补查 google.com`)
+        $.error(`[${original.name}] Gemini 请求失败: ${e.message || e}，保持原名`)
       }
 
-      if (songzhong === null && checkGoogle && !outOfTime()) {
-        try {
-          const res = await http({
-            proxy: proxyUrl,
-            method: 'get',
-            headers: {
-              'User-Agent': HEADERS['User-Agent'],
-              'accept-language': 'en-US,en;q=0.9',
-            },
-            url: GOOGLE_URL,
-          })
-          songzhong = isSongZhong(String(res.body || ''), res.headers)
-        } catch (e) {
-          $.error(`[${original.name}] google.com 也失败: ${e.message || e}，保持原名`)
-        }
-      }
-
-      if (songzhong === true) $.info(`[${original.name}] 送中`)
-      else if (songzhong === false) $.info(`[${original.name}] 正常`)
+      if (songzhong === true) $.info(`[${original.name}] 送中（Gemini 国家码 ${code}）`)
+      else if (songzhong === false) $.info(`[${original.name}] 正常（Gemini 国家码 ${code}）`)
       if (songzhong !== null) {
         applyResult(proxy, songzhong)
         cacheSet(original, songzhong)

@@ -1,8 +1,8 @@
 # Sub-Store Google 送中检测
 
-批量检测订阅里的全部节点，只查 Google。送中的节点，名字最后加 `送中`。
+只测美国节点。批量检测订阅里的全部美国节点，只查 Gemini。送中的节点，名字最后加 `送中`。
 
-检测方法：用每个节点请求 `https://www.youtube.com/premium`，返回页含 `www.google.cn` 或 `GL=CN/HK` 即送中。
+检测方法：用每个节点直接请求 `https://gemini.google.com/`，页里取国家码（subs-check 同款），国家码是 CHN / HKG / MAC 等即送中，USA 即干净。没取到码的节点不改名。
 
 ## 用法
 
