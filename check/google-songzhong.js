@@ -2,8 +2,9 @@
  * Google 送中检测（Sub-Store）· 只测美国节点
  *
  * 批量检测订阅里的全部美国节点，只查 Gemini。送中的节点，名字最后加“送中”。
- * 直接请求 https://gemini.google.com/，页里取国家码（subs-check 同款）：
- * 国家码是 CHN / HKG / MAC 等即送中，USA 即干净。
+ * 直接请求 https://gemini.google.com/，看页里有没有可用标记（subs-check / speedtest-clash 同款）：
+ * 页里含 45631641,null,true 即 Gemini 可用；页能打开但没这串标记即送中。
+ * 国家码（旧正则）当作第二信号：USA 直接判干净，CHN / HKG / MAC 判送中。
  * App 版（Surge / Loon / Egern）和 Node.js 版共用，自动识别。
  *
  * 参数
@@ -61,12 +62,20 @@ async function operator(proxies = [], targetPlatform, context) {
   }
   throw new Error('无法识别运行环境：请在 Sub-Store App 版（Surge/Loon/Egern）或 Node.js 版里使用')
 
-  // Gemini 页里取国家码（subs-check 同款正则），两版共用
-  // 没取到码返回 null：不下结论，名字不动
+  // Gemini 页判断（两版共用）：返回 true=干净，false=送中，null=没结论、名字不动
+  // 主信号是页里的可用标记 45631641,null,true（subs-check / speedtest-clash 同款）；
+  // 国家码是第二信号，USA 直接判干净，CHN/HKG/MAC 判送中
   function parseGemini(body) {
-    const m = String(body || '').match(GEMINI_RE)
-    if (!m) return null
-    return { code: m[1], songzhong: GEMINI_BLOCKED.has(m[1]) }
+    const text = String(body || '')
+    if (!text) return null
+    const m = text.match(GEMINI_RE)
+    const code = m ? m[1] : ''
+    if (code === 'USA') return { code, songzhong: false, why: '国家码 USA' }
+    if (code && GEMINI_BLOCKED.has(code)) return { code, songzhong: true, why: `国家码 ${code}` }
+    if (text.includes('45631641,null,true')) return { code, songzhong: false, why: '可用标记' }
+    // 页能正常打开（是真的 Gemini 页）但没可用标记：按 subs-check 的逻辑判不可用
+    if (text.length > 1000 && /gemini/i.test(text)) return { code, songzhong: true, why: '无可用标记' }
+    return null
   }
 
   function getCacheId(proxy) {
@@ -198,12 +207,12 @@ async function operator(proxies = [], targetPlatform, context) {
             cacheSet(proxy, r.songzhong)
             if (r.songzhong) {
               proxy.name = proxy.name + suffix
-              $.info(`[${proxy.name}] 送中（Gemini 国家码 ${r.code}）`)
+              $.info(`[${proxy.name}] 送中（${r.why}）`)
             } else {
-              $.info(`[${proxy.name}] 正常（Gemini 国家码 ${r.code}）`)
+              $.info(`[${proxy.name}] 正常（${r.why}）`)
             }
           } else {
-            $.info(`[${proxy.name}] Gemini 未拿到国家码，保持原名`)
+            $.info(`[${proxy.name}] Gemini 没结论，保持原名`)
           }
         } else {
           $.info(`[${proxy.name}] Gemini 请求异常 status=${status}，保持原名`)
@@ -350,9 +359,9 @@ async function operator(proxies = [], targetPlatform, context) {
           const r = parseGemini(body)
           if (r) {
             songzhong = r.songzhong
-            code = r.code
+            code = r.why || r.code
           } else {
-            $.info(`[${original.name}] Gemini 未拿到国家码，保持原名`)
+            $.info(`[${original.name}] Gemini 没结论，保持原名`)
           }
         } else {
           $.info(`[${original.name}] Gemini 请求异常 status=${status}，保持原名`)

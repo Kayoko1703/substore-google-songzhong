@@ -2,7 +2,7 @@
 
 只测美国节点。批量检测订阅里的全部美国节点，只查 Gemini。送中的节点，名字最后加 `送中`。
 
-检测方法：用每个节点直接请求 `https://gemini.google.com/`，页里取国家码（subs-check 同款），国家码是 CHN / HKG / MAC 等即送中，USA 即干净。没取到码的节点不改名。
+检测方法：用每个节点直接请求 `https://gemini.google.com/`，看页里有没有可用标记 `45631641,null,true`（subs-check / speedtest-clash 同款），有就是干净，没有就是送中。国家码当第二信号：USA 干净，CHN / HKG / MAC 送中。页打不开、不是真的 Gemini 页的节点不改名。
 
 ## 用法
 
