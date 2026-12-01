@@ -4,6 +4,12 @@
 
 不限地区，所有节点都查。美国节点明明是美国 IP、却被连带送中导致 Gemini 用不了，就是这个脚本要抓的情况。
 
+**一个链接，两种环境都能用**，不用再分 App / Node.js 两个文件，脚本自己会识别：
+
+```
+https://raw.githubusercontent.com/Kayoko1703/substore-google-songzhong/main/check/google-songzhong.js
+```
+
 ## 检测原理
 
 不查 ip-api / ipinfo 等第三方库，Google 只认自己的 GeoIP 库，第三方显示美国也没用。
@@ -22,40 +28,30 @@
 
 ## 文件
 
-| 文件 | 适用 |
+| 文件 | 说明 |
 | --- | --- |
-| `check/google-songzhong-app.js` | Sub-Store **App 版**（Surge / Loon / Egern，iPhone 上用的就是这个） |
-| `check/google-songzhong-node.js` | Sub-Store **Node.js 版**（Docker / 服务器自建） |
+| `check/google-songzhong.js` | 唯一要用的脚本，自动识别版本 |
 
-两个文件逻辑一样，只是走节点的机制不同：App 版用 `policy-descriptor` 让请求走该节点，Node.js 版用 HTTP META 把每个节点映射成本地代理端口再请求。**不要混用**，App 版放 Node.js 里会报错，反过来也一样。
+- App 版（Surge / Loon / Egern，iPhone 上用的就是这个）：走 `policy-descriptor`，让请求走该节点
+- Node.js 版（Docker / 服务器自建）：走 HTTP META，把每个节点映射成本地代理端口再请求
 
 ## 用法
 
-### App 版
-
 1. Sub-Store 里打开你的订阅 / 集合，加一个“脚本操作”
-2. 脚本类型选 Script Operator，填远程链接：
+2. 脚本类型选 Script Operator，填上面那个链接，复制粘贴就能用：
 
 ```
-https://raw.githubusercontent.com/Kayoko1703/substore-google-songzhong/main/check/google-songzhong-app.js
+https://raw.githubusercontent.com/Kayoko1703/substore-google-songzhong/main/check/google-songzhong.js
 ```
 
 也可以把文件全文粘贴进去。
-
-### Node.js 版
-
-同上，链接换成：
-
-```
-https://raw.githubusercontent.com/Kayoko1703/substore-google-songzhong/main/check/google-songzhong-node.js
-```
 
 ### 参数
 
 链接后面加 `#参数`，可不加，用默认就行，例如：
 
 ```
-https://raw.githubusercontent.com/Kayoko1703/substore-google-songzhong/main/check/google-songzhong-app.js#concurrency=5&timeout=8000&retries=1&suffix=送中
+https://raw.githubusercontent.com/Kayoko1703/substore-google-songzhong/main/check/google-songzhong.js#concurrency=5&timeout=8000&retries=1&suffix=送中
 ```
 
 | 参数 | 默认 | 说明 |
