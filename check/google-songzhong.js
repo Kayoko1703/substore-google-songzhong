@@ -9,7 +9,7 @@
  *
  * 参数
  * - [concurrency] 并发数 默认 10
- * - [timeout] 超时（毫秒）默认 3000
+ * - [timeout] 超时（毫秒）默认 5000
  * - [retries] 重试次数 默认 0
  * - [retry_delay] 重试延时（毫秒）默认 500
  * - [suffix] 追加的后缀 默认 送中
@@ -31,7 +31,7 @@ async function operator(proxies = [], targetPlatform, context) {
 
   const startedAt = Date.now()
   const concurrency = parseInt($arguments.concurrency || 10)
-  const timeout = parseInt($arguments.timeout || 3000)
+  const timeout = parseInt($arguments.timeout || 5000)
   const retries = parseInt($arguments.retries ?? 0)
   const retryDelay = parseInt($arguments.retry_delay || 500)
   const suffix = $arguments.suffix || '送中'

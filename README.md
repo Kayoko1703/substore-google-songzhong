@@ -36,13 +36,13 @@ App 版（Surge / Loon / Egern）和 Node.js 版共用这一个链接，自动�
 链接后面加 `#参数`，可不加：
 
 ```
-https://raw.githubusercontent.com/Kayoko1703/substore-google-songzhong/main/check/google-songzhong.js#concurrency=10&timeout=3000&retries=0&suffix=送中
+https://raw.githubusercontent.com/Kayoko1703/substore-google-songzhong/main/check/google-songzhong.js#concurrency=10&timeout=5000&retries=0&suffix=送中
 ```
 
 | 参数 | 默认 | 说明 |
 | --- | --- | --- |
 | `concurrency` | `10` | 并发数 |
-| `timeout` | `3000` | 超时（毫秒） |
+| `timeout` | `5000` | 超时（毫秒） |
 | `retries` | `0` | 重试次数 |
 | `retry_delay` | `500` | 重试延时（毫秒） |
 | `suffix` | `送中` | 追加的后缀 |
