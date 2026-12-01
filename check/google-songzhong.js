@@ -1,7 +1,7 @@
 /**
  * Google 送中检测（Sub-Store）· 只测美国节点
  *
- * 批量检测订阅里的全部美国节点，只查 Google（AI Studio）。送中的节点，名字最后加“送中”。
+ * 批量检测订阅里的全部节点，只查 Google（AI Studio）。送中的节点，名字最后加“送中”。
  * 直接请求 https://aistudio.google.com/，看它跳到哪：
  * 跳到 /welcome 即 Google 认这个 IP 是支持地区（美国），干净；
  * 跳到 /docs/available-regions 即地区不支持，送中。
@@ -10,7 +10,7 @@
  *
  * 参数
  * - [concurrency] 并发数 默认 10
- * - [name_filter] 只测名字含这些词的节点，逗号分隔，默认 美国,玫瑰；留空测全部
+ * - [name_filter] 只测名字含这些词的节点，逗号分隔；默认留空，测全部
  * - [timeout] 超时（毫秒）默认 8000
  * - [retries] 重试次数 默认 0
  * - [retry_delay] 重试延时（毫秒）默认 500
@@ -33,7 +33,7 @@ async function operator(proxies = [], targetPlatform, context) {
 
   const startedAt = Date.now()
   const concurrency = parseInt($arguments.concurrency || 10)
-  const nameFilters = String($arguments.name_filter ?? '美国,玫瑰')
+  const nameFilters = String($arguments.name_filter ?? '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
