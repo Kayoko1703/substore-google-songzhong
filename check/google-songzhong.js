@@ -2,9 +2,10 @@
  * Google 送中检测（Sub-Store）· 只测美国节点
  *
  * 批量检测订阅里的全部美国节点，只查 Gemini。送中的节点，名字最后加“送中”。
- * 直接请求 https://gemini.google.com/，看页里有没有可用标记（subs-check / speedtest-clash 同款）：
- * 页里含 45631641,null,true 即 Gemini 可用；页能打开但没这串标记即送中。
- * 国家码（旧正则）当作第二信号：USA 直接判干净，CHN / HKG / MAC 判送中。
+ * 直接请求 https://aistudio.google.com/，看它跳到哪：
+ * 跳到 /welcome 即 Google 认这个 IP 是支持地区（美国），干净；
+ * 跳到 /docs/available-regions 即地区不支持，送中。
+ * 正文 0 字节，不用下载大页面，不用登录、不用 key。
  * App 版（Surge / Loon / Egern）和 Node.js 版共用，自动识别。
  *
  * 参数
@@ -41,10 +42,9 @@ async function operator(proxies = [], targetPlatform, context) {
   const cacheEnabled = cache && String($arguments.cache ?? 'true') !== 'false'
   const includeUnsupportedProxy = $arguments.include_unsupported_proxy
   const outOfTime = () => Date.now() - startedAt > maxTime
-  const GEMINI_RE = /,2,1,200,"([A-Z]{3})"/
-  const GEMINI_BLOCKED = new Set(['CHN', 'HKG', 'MAC', 'RUS', 'BLR', 'CUB', 'IRN', 'PRK', 'SYR'])
 
-  const GEMINI_URL = 'https://gemini.google.com/'
+
+  const AISTUDIO_URL = 'https://aistudio.google.com/'
   const HEADERS = {
     'User-Agent':
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
@@ -62,19 +62,19 @@ async function operator(proxies = [], targetPlatform, context) {
   }
   throw new Error('无法识别运行环境：请在 Sub-Store App 版（Surge/Loon/Egern）或 Node.js 版里使用')
 
-  // Gemini 页判断（两版共用）：返回 true=干净，false=送中，null=没结论、名字不动
-  // 主信号是页里的可用标记 45631641,null,true（subs-check / speedtest-clash 同款）；
-  // 国家码是第二信号，USA 直接判干净，CHN/HKG/MAC 判送中
-  function parseGemini(body) {
-    const text = String(body || '')
-    if (!text) return null
-    const m = text.match(GEMINI_RE)
-    const code = m ? m[1] : ''
-    if (code === 'USA') return { code, songzhong: false, why: '国家码 USA' }
-    if (code && GEMINI_BLOCKED.has(code)) return { code, songzhong: true, why: `国家码 ${code}` }
-    if (text.includes('45631641,null,true')) return { code, songzhong: false, why: '可用标记' }
-    // 页能正常打开（是真的 Gemini 页）但没可用标记：按 subs-check 的逻辑判不可用
-    if (text.length > 1000 && /gemini/i.test(text)) return { code, songzhong: true, why: '无可用标记' }
+  // AI Studio 跳转判断（两版共用）：true=干净，false=送中，null=没结论、名字不动
+  // 先看跳转目标（没跟随跳转时在 Location 头里），再看跟随跳转后的正文
+  function parseAiStudio(res) {
+    const headers = res.headers || {}
+    const loc = String(headers.location || headers.Location || '')
+    const url = String(res.url || res.finalUrl || '')
+    const target = loc || url
+    if (target.includes('available-regions')) return { songzhong: true, why: '跳到 available-regions' }
+    if (target.includes('/welcome')) return { songzhong: false, why: '跳到 /welcome' }
+    const text = String(res.body || '')
+    if (text.includes('available-regions') || text.includes('not available in your region'))
+      return { songzhong: true, why: '正文含 available-regions' }
+    if (text.includes('Google AI Studio')) return { songzhong: false, why: 'AI Studio 欢迎页' }
     return null
   }
 
@@ -195,14 +195,13 @@ async function operator(proxies = [], targetPlatform, context) {
         const res = await http({
           method: 'get',
           headers: HEADERS,
-          url: GEMINI_URL,
+          url: AISTUDIO_URL,
           'policy-descriptor': node,
           node,
         })
-        const body = String(res.body || '')
         const status = parseInt(res.status || res.statusCode || 200)
-        if (status === 200 && body.length > 1000) {
-          const r = parseGemini(body)
+        if (status === 200 || status === 302) {
+          const r = parseAiStudio(res)
           if (r) {
             cacheSet(proxy, r.songzhong)
             if (r.songzhong) {
@@ -212,13 +211,13 @@ async function operator(proxies = [], targetPlatform, context) {
               $.info(`[${proxy.name}] 正常（${r.why}）`)
             }
           } else {
-            $.info(`[${proxy.name}] Gemini 没结论，保持原名`)
+            $.info(`[${proxy.name}] AI Studio 没结论，保持原名`)
           }
         } else {
-          $.info(`[${proxy.name}] Gemini 请求异常 status=${status}，保持原名`)
+          $.info(`[${proxy.name}] AI Studio 请求异常 status=${status}，保持原名`)
         }
       } catch (e) {
-        $.error(`[${proxy.name}] Gemini 请求失败: ${e.message || e}，保持原名`)
+        $.error(`[${proxy.name}] AI Studio 请求失败: ${e.message || e}，保持原名`)
       }
     }
   }
@@ -352,22 +351,21 @@ async function operator(proxies = [], targetPlatform, context) {
       let songzhong = null
       let code = ''
       try {
-        const res = await http({ proxy: proxyUrl, method: 'get', headers: HEADERS, url: GEMINI_URL })
-        const body = String(res.body || '')
+        const res = await http({ proxy: proxyUrl, method: 'get', headers: HEADERS, url: AISTUDIO_URL })
         const status = parseInt(res.status || res.statusCode || 200)
-        if (status === 200 && body.length > 1000) {
-          const r = parseGemini(body)
+        if (status === 200 || status === 302) {
+          const r = parseAiStudio(res)
           if (r) {
             songzhong = r.songzhong
-            code = r.why || r.code
+            code = r.why
           } else {
-            $.info(`[${original.name}] Gemini 没结论，保持原名`)
+            $.info(`[${original.name}] AI Studio 没结论，保持原名`)
           }
         } else {
-          $.info(`[${original.name}] Gemini 请求异常 status=${status}，保持原名`)
+          $.info(`[${original.name}] AI Studio 请求异常 status=${status}，保持原名`)
         }
       } catch (e) {
-        $.error(`[${original.name}] Gemini 请求失败: ${e.message || e}，保持原名`)
+        $.error(`[${original.name}] AI Studio 请求失败: ${e.message || e}，保持原名`)
       }
 
       if (songzhong === true) $.info(`[${original.name}] 送中（Gemini 国家码 ${code}）`)
