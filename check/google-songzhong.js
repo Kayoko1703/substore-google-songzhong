@@ -1,7 +1,7 @@
 /**
  * Google 送中检测（Sub-Store）· 只测美国节点
  *
- * 批量检测订阅里的全部美国节点，只查 Gemini。送中的节点，名字最后加“送中”。
+ * 批量检测订阅里的全部美国节点，只查 Google（AI Studio）。送中的节点，名字最后加“送中”。
  * 直接请求 https://aistudio.google.com/，看它跳到哪：
  * 跳到 /welcome 即 Google 认这个 IP 是支持地区（美国），干净；
  * 跳到 /docs/available-regions 即地区不支持，送中。
@@ -10,7 +10,8 @@
  *
  * 参数
  * - [concurrency] 并发数 默认 10
- * - [timeout] 超时（毫秒）默认 5000
+ * - [name_filter] 只测名字含这串的节点，默认 美国（只测美国节点）
+ * - [timeout] 超时（毫秒）默认 8000
  * - [retries] 重试次数 默认 0
  * - [retry_delay] 重试延时（毫秒）默认 500
  * - [suffix] 追加的后缀 默认 送中
@@ -32,7 +33,8 @@ async function operator(proxies = [], targetPlatform, context) {
 
   const startedAt = Date.now()
   const concurrency = parseInt($arguments.concurrency || 10)
-  const timeout = parseInt($arguments.timeout || 5000)
+  const nameFilter = String($arguments.name_filter || '美国')
+  const timeout = parseInt($arguments.timeout || 8000)
   const retries = parseInt($arguments.retries ?? 0)
   const retryDelay = parseInt($arguments.retry_delay || 500)
   const suffix = $arguments.suffix || '送中'
@@ -162,6 +164,7 @@ async function operator(proxies = [], targetPlatform, context) {
     return list
 
     async function checkApp(proxy) {
+      if (nameFilter && !proxy.name.includes(nameFilter)) return // 不在检测范围
       if (proxy.name.endsWith(suffix)) return
       const cached = cacheGet(proxy)
       if (typeof cached === 'boolean') {
@@ -335,6 +338,7 @@ async function operator(proxies = [], targetPlatform, context) {
     async function checkNode(proxy) {
       const original = list[proxy._proxies_index]
       if (!original) return
+      if (nameFilter && !original.name.includes(nameFilter)) return // 不在检测范围
       if (original.name.endsWith(suffix)) return
 
       const cached = cacheGet(original)

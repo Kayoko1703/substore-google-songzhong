@@ -2,7 +2,7 @@
 
 只测美国节点。批量检测订阅里的全部美国节点，只查 Gemini。送中的节点，名字最后加 `送中`。
 
-检测方法：用每个节点直接请求 `https://aistudio.google.com/`，看它跳到哪：跳到 `/welcome` 就是干净，跳到 `/docs/available-regions` 就是送中。跳转响应正文 0 字节，不用下载大页面，不用登录、不用 key。没结论的节点不改名。
+检测方法：用每个节点直接请求 `https://aistudio.google.com/`，看它跳到哪：跳到 `/welcome` 就是干净，跳到 `/docs/available-regions` 就是送中。跳转响应正文 0 字节，不用下载大页面，不用登录、不用 key。没结论的节点不改名。默认只测名字含「美国」的节点，其他地区直接跳过。
 
 ## 用法
 
@@ -36,13 +36,14 @@ App 版（Surge / Loon / Egern）和 Node.js 版共用这一个链接，自动�
 链接后面加 `#参数`，可不加：
 
 ```
-https://raw.githubusercontent.com/Kayoko1703/substore-google-songzhong/main/check/google-songzhong.js#concurrency=10&timeout=5000&retries=0&suffix=送中
+https://raw.githubusercontent.com/Kayoko1703/substore-google-songzhong/main/check/google-songzhong.js#concurrency=10&timeout=8000&retries=0&suffix=送中
 ```
 
 | 参数 | 默认 | 说明 |
 | --- | --- | --- |
 | `concurrency` | `10` | 并发数 |
-| `timeout` | `5000` | 超时（毫秒） |
+| `timeout` | `8000` | 超时（毫秒） |
+| `name_filter` | `美国` | 只测名字含这串的节点，留空则测全部 |
 | `retries` | `0` | 重试次数 |
 | `retry_delay` | `500` | 重试延时（毫秒） |
 | `suffix` | `送中` | 追加的后缀 |
