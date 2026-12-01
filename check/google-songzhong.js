@@ -6,33 +6,41 @@
  * App 版（Surge / Loon / Egern）和 Node.js 版共用，自动识别。
  *
  * 参数
- * - [concurrency] 并发数 默认 5
- * - [timeout] 超时（毫秒）默认 8000
- * - [retries] 重试次数 默认 1
- * - [retry_delay] 重试延时（毫秒）默认 1000
+ * - [concurrency] 并发数 默认 10
+ * - [timeout] 超时（毫秒）默认 3000
+ * - [retries] 重试次数 默认 0
+ * - [retry_delay] 重试延时（毫秒）默认 500
  * - [suffix] 追加的后缀 默认 送中
- * - [check_google] YouTube 拿不到地区时是否补查 google.com 默认 true
- * - [cache] 是否用缓存 默认 false（Node.js 版有效）
+ * - [check_google] YouTube 拿不到地区时是否补查 google.com 默认 false
+ * - [cache] 是否用缓存 默认 true
+ * - [cache_ttl_hours] 缓存有效期（小时）默认 6
+ * - [max_time] 总耗时上限（毫秒）默认 15000，超了剩下的节点留着下次测
  * - [include_unsupported_proxy] 包含官方不支持的协议 默认不包含
  * - [http_meta_host] HTTP META 地址 默认 127.0.0.1
  * - [http_meta_port] HTTP META 端口 默认 9876
  * - [http_meta_protocol] HTTP META 协议 默认 http
  * - [http_meta_authorization] HTTP META Authorization 默认无
- * - [http_meta_start_delay] HTTP META 启动等待（毫秒）默认 3000
- * - [http_meta_proxy_timeout] 每个节点耗时（毫秒）默认 10000
+ * - [http_meta_start_delay] HTTP META 启动等待（毫秒）默认 1500
+ * - [http_meta_proxy_timeout] 每个节点耗时（毫秒）默认 5000
  */
 
 async function operator(proxies = [], targetPlatform, context) {
   const $ = $substore
   const { isLoon, isSurge, isNode, isEgern } = $.env || {}
 
-  const concurrency = parseInt($arguments.concurrency || 5)
-  const timeout = parseInt($arguments.timeout || 8000)
-  const retries = parseInt($arguments.retries ?? 1)
-  const retryDelay = parseInt($arguments.retry_delay || 1000)
+  const startedAt = Date.now()
+  const concurrency = parseInt($arguments.concurrency || 10)
+  const timeout = parseInt($arguments.timeout || 3000)
+  const retries = parseInt($arguments.retries ?? 0)
+  const retryDelay = parseInt($arguments.retry_delay || 500)
   const suffix = $arguments.suffix || '送中'
-  const checkGoogle = String($arguments.check_google ?? 'true') !== 'false'
+  const checkGoogle = String($arguments.check_google ?? 'false') !== 'false'
+  const maxTime = parseInt($arguments.max_time || 15000)
+  const cacheTtlMs = parseInt($arguments.cache_ttl_hours || 6) * 3600 * 1000
+  const cache = typeof scriptResourceCache !== 'undefined' ? scriptResourceCache : null
+  const cacheEnabled = cache && String($arguments.cache ?? 'true') !== 'false'
   const includeUnsupportedProxy = $arguments.include_unsupported_proxy
+  const outOfTime = () => Date.now() - startedAt > maxTime
 
   const YT_URL = 'https://www.youtube.com/premium'
   const GOOGLE_URL = 'https://www.google.com/'
@@ -67,6 +75,34 @@ async function operator(proxies = [], targetPlatform, context) {
     const loc = String((headers && (headers.location || headers.Location)) || '')
     if (loc.includes('google.com.hk') || loc.includes('google.cn')) return true
     return false
+  }
+
+  function getCacheId(proxy) {
+    try {
+      return `google-songzhong:${JSON.stringify(
+        Object.fromEntries(
+          Object.entries(proxy).filter(([key]) => !/^(collectionName|subName|id|_.*)$/i.test(key))
+        )
+      )}`
+    } catch (e) {
+      return `google-songzhong:${proxy.name || ''}:${proxy.server || ''}:${proxy.port || ''}`
+    }
+  }
+
+  function cacheGet(proxy) {
+    if (!cacheEnabled) return undefined
+    try {
+      const c = cache.get(getCacheId(proxy))
+      if (c && typeof c.songzhong === 'boolean' && (!c.t || Date.now() - c.t < cacheTtlMs)) return c.songzhong
+    } catch (e) {}
+    return undefined
+  }
+
+  function cacheSet(proxy, songzhong) {
+    if (!cacheEnabled) return
+    try {
+      cache.set(getCacheId(proxy), { songzhong, t: Date.now() }, cacheTtlMs)
+    } catch (e) {}
   }
 
   async function http(opt = {}) {
@@ -126,6 +162,12 @@ async function operator(proxies = [], targetPlatform, context) {
 
     async function checkApp(proxy) {
       if (proxy.name.endsWith(suffix)) return
+      const cached = cacheGet(proxy)
+      if (typeof cached === 'boolean') {
+        if (cached) proxy.name = proxy.name + suffix
+        return
+      }
+      if (outOfTime()) return
       let node
       try {
         if (isEgern) {
@@ -161,11 +203,13 @@ async function operator(proxies = [], targetPlatform, context) {
         const status = parseInt(res.status || res.statusCode || 200)
         if (status === 200 && body.length > 1000) {
           if (isSongZhong(body, res.headers)) {
+            cacheSet(proxy, true)
             proxy.name = proxy.name + suffix
             $.info(`[${proxy.name}] 送中（YouTube Premium 含 www.google.cn / GL=CN-HK）`)
             return
           }
           if (body.includes('INNERTUBE_CONTEXT_GL')) {
+            cacheSet(proxy, false)
             $.info(`[${proxy.name}] 正常`)
             return
           }
@@ -177,8 +221,8 @@ async function operator(proxies = [], targetPlatform, context) {
         $.error(`[${proxy.name}] YouTube 请求失败: ${e.message || e}，补查 google.com`)
       }
 
-      // 2) 补查：google.com（只有上一步不明确时才跑）
-      if (!checkGoogle) return
+      // 2) 补查：google.com（默认不开，只有上一步不明确且用户开了才跑）
+      if (!checkGoogle || outOfTime()) return
       try {
         const res = await http({
           method: 'get',
@@ -190,7 +234,9 @@ async function operator(proxies = [], targetPlatform, context) {
           'policy-descriptor': node,
           node,
         })
-        if (isSongZhong(String(res.body || ''), res.headers)) {
+        const hit = isSongZhong(String(res.body || ''), res.headers)
+        cacheSet(proxy, hit)
+        if (hit) {
           proxy.name = proxy.name + suffix
           $.info(`[${proxy.name}] 送中（google.com 判 CN/HK）`)
         } else {
@@ -204,15 +250,13 @@ async function operator(proxies = [], targetPlatform, context) {
 
   // —— Node.js 版：HTTP META ——
   async function runNode(list) {
-    const cache = typeof scriptResourceCache !== 'undefined' ? scriptResourceCache : null
-    const cacheEnabled = Boolean($arguments.cache && cache)
     const httpMetaHost = $arguments.http_meta_host ?? '127.0.0.1'
     const httpMetaPort = $arguments.http_meta_port ?? 9876
     const httpMetaProtocol = $arguments.http_meta_protocol ?? 'http'
     const httpMetaAuthorization = $arguments.http_meta_authorization ?? ''
     const httpMetaApi = `${httpMetaProtocol}://${httpMetaHost}:${httpMetaPort}`
-    const httpMetaStartDelay = parseFloat($arguments.http_meta_start_delay ?? 3000)
-    const httpMetaProxyTimeout = parseFloat($arguments.http_meta_proxy_timeout ?? 10000)
+    const httpMetaStartDelay = parseFloat($arguments.http_meta_start_delay ?? 1500)
+    const httpMetaProxyTimeout = parseFloat($arguments.http_meta_proxy_timeout ?? 5000)
 
     const internalProxies = []
     list.forEach((proxy, index) => {
@@ -240,9 +284,9 @@ async function operator(proxies = [], targetPlatform, context) {
       try {
         let allCached = true
         for (const proxy of internalProxies) {
-          const cached = cache.get(getCacheId(proxy))
-          if (cached && typeof cached.songzhong === 'boolean') {
-            applyResult(proxy, cached.songzhong)
+          const cached = cacheGet(list[proxy._proxies_index])
+          if (typeof cached === 'boolean') {
+            applyResult(proxy, cached)
           } else {
             allCached = false
             break
@@ -314,30 +358,18 @@ async function operator(proxies = [], targetPlatform, context) {
       }
     }
 
-    function getCacheId(proxy) {
-      return `google-songzhong:${JSON.stringify(
-        Object.fromEntries(
-          Object.entries(proxy).filter(([key]) => !/^(collectionName|subName|id|_.*)$/i.test(key))
-        )
-      )}`
-    }
-
     async function checkNode(proxy) {
       const original = list[proxy._proxies_index]
       if (!original) return
       if (original.name.endsWith(suffix)) return
 
-      const id = cacheEnabled ? getCacheId(proxy) : undefined
-      try {
-        if (cacheEnabled) {
-          const cached = cache.get(id)
-          if (cached && typeof cached.songzhong === 'boolean') {
-            $.info(`[${original.name}] 使用成功缓存`)
-            applyResult(proxy, cached.songzhong)
-            return
-          }
-        }
-      } catch (e) {}
+      const cached = cacheGet(original)
+      if (typeof cached === 'boolean') {
+        $.info(`[${original.name}] 使用成功缓存`)
+        applyResult(proxy, cached)
+        return
+      }
+      if (outOfTime()) return
 
       const index = internalProxies.indexOf(proxy)
       const proxyUrl = `http://${httpMetaHost}:${httpMetaPorts[index]}`
@@ -358,7 +390,7 @@ async function operator(proxies = [], targetPlatform, context) {
         $.error(`[${original.name}] YouTube 请求失败: ${e.message || e}，补查 google.com`)
       }
 
-      if (songzhong === null && checkGoogle) {
+      if (songzhong === null && checkGoogle && !outOfTime()) {
         try {
           const res = await http({
             proxy: proxyUrl,
@@ -379,11 +411,7 @@ async function operator(proxies = [], targetPlatform, context) {
       else if (songzhong === false) $.info(`[${original.name}] 正常`)
       if (songzhong !== null) {
         applyResult(proxy, songzhong)
-        if (cacheEnabled) {
-          try {
-            cache.set(id, { songzhong })
-          } catch (e) {}
-        }
+        cacheSet(original, songzhong)
       }
     }
   }
