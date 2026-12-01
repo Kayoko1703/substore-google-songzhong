@@ -168,6 +168,7 @@ async function operator(proxies = [], targetPlatform, context) {
       if (proxy.name.endsWith(suffix)) return
       const cached = cacheGet(proxy)
       if (typeof cached === 'boolean') {
+        $.info(`[${proxy.name}] 使用缓存（${cached ? '送中' : '干净'}）`)
         if (cached) proxy.name = proxy.name + suffix
         return
       }
@@ -189,8 +190,8 @@ async function operator(proxies = [], targetPlatform, context) {
         $.error(`[${proxy.name}] 生成节点失败: ${e.message || e}`)
         return
       }
-      if (!node) {
-        $.error(`[${proxy.name}] 不兼容当前客户端，跳过`)
+      if (!node || (Array.isArray(node) && node.length === 0)) {
+        $.error(`[${proxy.name}] 不兼容当前客户端（可能是协议太新，如 Snell v6），跳过`)
         return
       }
 
