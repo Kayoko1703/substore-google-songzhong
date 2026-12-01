@@ -1,59 +1,25 @@
 /**
- * Sub-Store Google 送中检测 + 改名脚本 · 合并版（一个链接，自动识别版本）
+ * Google 送中检测（Sub-Store）
  *
- * 一个链接，两种环境都能用，Sub-Store 会自己判断：
- *   - App 版（Surge / Loon / Egern）：走 policy-descriptor，让请求走该节点
- *   - Node.js 版（Docker / 服务器自建）：走 HTTP META，把每个节点映射成本地代理端口再请求
+ * 批量检测订阅里的全部节点，只查 Google。送中的节点，名字最后加“送中”。
+ * 用每个节点请求 https://www.youtube.com/premium，返回页含 www.google.cn 或 GL=CN/HK 即送中。
+ * App 版（Surge / Loon / Egern）和 Node.js 版共用，自动识别。
  *
- * 只用这一个链接，不用再分 App / Node.js 两个：
- *   https://raw.githubusercontent.com/Kayoko1703/substore-google-songzhong/main/check/google-songzhong.js
- *
- * 做什么：
- *   批量检测订阅里的全部节点，不是只测你当前正在用的那一个。
- *   Sub-Store 把订阅 / 集合里的所有节点一起传进来，脚本逐个拿每个节点
- *   自己去发请求、逐个判断、逐个改名，你当前连着哪个节点不影响结果。
- *   只检查 Google 那边认不认这个节点，不查 ip-api / ipinfo 等第三方库。
- *   不限地区：美国、日本、新加坡、香港、台湾……所有节点都查，
- *   只要 Google 把出口 IP 判成中国大陆或香港，就在节点名最后加“送中”。
- *
- * 原理（lmc999 RegionRestrictionCheck 的 YouTube Premium 判断）：
- *   用每个节点自己去请求 https://www.youtube.com/premium
- *   返回页里出现 www.google.cn，说明 Google 的 GeoIP 库已把这个出口 IP
- *   标记成中国大陆 —— 就是“送中”。
- *   同时判 HK：Google 把 IP 判成 HK（google.com.hk / GL=HK）时，
- *   Gemini 同样不可用，所以也一起标“送中”。
- *
- * 效果：
- *   美国01      -> 美国01送中      （送中）
- *   日本02      -> 日本02          （正常，名字不动）
- *   新加坡03    -> 新加坡03        （检测失败超时/连不上，名字不动，不删节点）
- *
- * 用法：
- *   1. Sub-Store 里打开你要测的那个订阅（或集合），在它的节点操作里加一个“脚本操作”
- *      —— 挂在订阅上，测的就是这个订阅里的全部节点
- *   2. 脚本类型选 Script Operator，填上面那个链接就行
- *   3. 参数（链接后面加 #参数，可不加，用默认）：
- *      #concurrency=5&timeout=8000&retries=1&suffix=送中
- *
- * 参数：
- *   - concurrency 并发数，默认 5。别设太高，Google 会限流 / 弹验证
- *   - timeout 单个节点超时（毫秒），默认 8000
- *   - retries 失败重试次数，默认 1
- *   - retry_delay 重试延时（毫秒），默认 1000
- *   - suffix 追加的后缀，默认 送中
- *   - check_google=true/false 是否补查 google.com，默认 true
- *     （只有当 YouTube 那步拿不到明确地区时才补查，不会每个节点都查两次）
- *   - cache=true/false 是否用缓存，默认 false（Node.js 版有效）
- *   - include_unsupported_proxy 包含官方不支持的协议，默认不包含
- *   - http_meta_host / http_meta_port / http_meta_protocol / http_meta_authorization
- *     Node.js 版 HTTP META 服务地址，默认 http://127.0.0.1:9876
- *   - http_meta_start_delay Node.js 版 HTTP META 启动后等待（毫秒），默认 3000
- *   - http_meta_proxy_timeout Node.js 版每个节点耗时预算（毫秒），默认 10000
- *
- * 注意：
- *   - 机场是共享 IP，一个节点今天干净，明天可能被同机场别人开定位
- *     “连带送中”，要定期重跑，不是测一次就一劳永逸。
- *   - Gemini 不可用还可能是账号本身的地区问题，不只看 IP。
+ * 参数
+ * - [concurrency] 并发数 默认 5
+ * - [timeout] 超时（毫秒）默认 8000
+ * - [retries] 重试次数 默认 1
+ * - [retry_delay] 重试延时（毫秒）默认 1000
+ * - [suffix] 追加的后缀 默认 送中
+ * - [check_google] YouTube 拿不到地区时是否补查 google.com 默认 true
+ * - [cache] 是否用缓存 默认 false（Node.js 版有效）
+ * - [include_unsupported_proxy] 包含官方不支持的协议 默认不包含
+ * - [http_meta_host] HTTP META 地址 默认 127.0.0.1
+ * - [http_meta_port] HTTP META 端口 默认 9876
+ * - [http_meta_protocol] HTTP META 协议 默认 http
+ * - [http_meta_authorization] HTTP META Authorization 默认无
+ * - [http_meta_start_delay] HTTP META 启动等待（毫秒）默认 3000
+ * - [http_meta_proxy_timeout] 每个节点耗时（毫秒）默认 10000
  */
 
 async function operator(proxies = [], targetPlatform, context) {
