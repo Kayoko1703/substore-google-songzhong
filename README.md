@@ -12,6 +12,12 @@ Sub-Store 打开订阅，在节点操作里加脚本操作，填：
 https://raw.githubusercontent.com/Kayoko1703/substore-google-songzhong/main/check/google-songzhong.js
 ```
 
+raw 打不开就用这个（jsDelivr 镜像，内容一样）：
+
+```
+https://cdn.jsdelivr.net/gh/Kayoko1703/substore-google-songzhong@main/check/google-songzhong.js
+```
+
 App 版（Surge / Loon / Egern）和 Node.js 版共用这一个链接，自动识别。
 
 80 个节点以内，默认设置一次能跑完。拉订阅一般只有几秒到 20 秒的超时，Surge 最严只有 5 秒，所以默认开缓存（6 小时）：第一次跑完，之后拉订阅直接用缓存，不再现测。
